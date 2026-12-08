@@ -1,0 +1,15 @@
+# Runtime data — never publish
+sessions/
+logs/
+*.log
+
+# Local backups
+*.bak
+*.bak-*
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OS
+.DS_Store

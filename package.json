@@ -1,0 +1,38 @@
+{
+  "name": "zhqyu-session-memory",
+  "version": "1.5.3",
+  "description": "Model-directed, session-local memory plugin for OpenCode",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js",
+  "files": [
+    "index.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "opencode",
+    "plugin",
+    "memory",
+    "session",
+    "context",
+    "compaction",
+    "llm"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/paomianshaokao/zhqyu-session-memory.git"
+  },
+  "homepage": "https://github.com/paomianshaokao/zhqyu-session-memory#readme",
+  "bugs": {
+    "url": "https://github.com/paomianshaokao/zhqyu-session-memory/issues"
+  },
+  "author": "zhqyu"
+}
