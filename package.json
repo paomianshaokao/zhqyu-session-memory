@@ -1,6 +1,6 @@
 {
   "name": "zhqyu-session-memory",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "description": "Model-directed, session-local memory plugin for OpenCode",
   "type": "module",
   "main": "index.js",

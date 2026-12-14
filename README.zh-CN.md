@@ -4,7 +4,7 @@
 
 [![test](https://github.com/paomianshaokao/zhqyu-session-memory/actions/workflows/test.yml/badge.svg)](https://github.com/paomianshaokao/zhqyu-session-memory/actions/workflows/test.yml)
 
-当前版本：`1.5.3`
+当前版本：`1.5.4`
 
 面向 OpenCode v2.1.0 及更高版本的会话记忆插件。分发包只包含插件运行所需的
 `index.js`、`package.json` 和本文档，不包含任何已有会话数据。
@@ -251,6 +251,10 @@ ZHQYU_MEMORY_PRUNE_INTERVAL_MS=60000 # 会话删除检查的最小间隔；0 表
 
 只认明确的 `NotFound`：网络错误、参数校验错误等一律保留目录，避免误删仍在使用中的
 记忆。非十六进制命名的目录和点开头的目录不会被扫描。
+
+没有产出记忆的刷新（空对话或 `NO_MEMORY`）同样要先建目录放跨进程防重复标记。标记
+超过 `ZHQYU_MEMORY_REFRESH_GUARD_MS` 后，同一轮检查会回收这种空壳目录；目录里只要还有
+记忆、日志或锁，就不会被当成空壳。
 
 路径由环境变量决定：
 

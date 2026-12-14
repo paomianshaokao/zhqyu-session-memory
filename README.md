@@ -4,7 +4,7 @@ English | [中文](README.zh-CN.md)
 
 [![test](https://github.com/paomianshaokao/zhqyu-session-memory/actions/workflows/test.yml/badge.svg)](https://github.com/paomianshaokao/zhqyu-session-memory/actions/workflows/test.yml)
 
-Version `1.5.3`
+Version `1.5.4`
 
 Session-local memory plugin for OpenCode v2.1.0 and later. The distribution contains
 only `index.js`, `package.json` and the documentation — never any existing session data.
@@ -287,6 +287,12 @@ Only an explicit `NotFound` counts: network and validation errors always keep th
 directory, so live memory is never deleted by mistake. Non-hex directory names and
 dot-directories are not scanned.
 
+A refresh that produces nothing (an empty transcript, or `NO_MEMORY`) still has to
+create the directory to hold its cross-process guard marker. Once that marker is older
+than `ZHQYU_MEMORY_REFRESH_GUARD_MS`, the same pass reclaims the empty shell, so
+unproductive refreshes do not accumulate folders. A directory holding memory, a journal
+or a lock is never treated as a shell.
+
 The path follows the environment:
 
 - With `XDG_CONFIG_HOME` set, data lives under
@@ -343,8 +349,8 @@ node --test tests/*.test.mjs
 
 The suite loads the plugin in a temporary directory and covers saving and reading,
 outline stickiness, redaction, contents generation (filler headings, literal `\n`, shard
-order, latest 5 items), legacy eight-section migration, deleted-session cleanup, and
-cross-process refresh suppression. No network, model or real OpenCode process is needed.
+order, latest 5 items), legacy eight-section migration, deleted-session cleanup,
+expired empty-shell reclamation, and cross-process refresh suppression. No network, model or real OpenCode process is needed.
 
 ## Known limitations
 
