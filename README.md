@@ -2,6 +2,8 @@
 
 English | [中文](README.zh-CN.md)
 
+[![test](https://github.com/paomianshaokao/zhqyu-session-memory/actions/workflows/test.yml/badge.svg)](https://github.com/paomianshaokao/zhqyu-session-memory/actions/workflows/test.yml)
+
 Version `1.5.3`
 
 Session-local memory plugin for OpenCode v2.1.0 and later. The distribution contains

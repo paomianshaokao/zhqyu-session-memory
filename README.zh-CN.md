@@ -2,6 +2,8 @@
 
 [English](README.md) | 中文
 
+[![test](https://github.com/paomianshaokao/zhqyu-session-memory/actions/workflows/test.yml/badge.svg)](https://github.com/paomianshaokao/zhqyu-session-memory/actions/workflows/test.yml)
+
 当前版本：`1.5.3`
 
 面向 OpenCode v2.1.0 及更高版本的会话记忆插件。分发包只包含插件运行所需的
