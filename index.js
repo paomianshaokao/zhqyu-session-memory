@@ -4,7 +4,7 @@
 // and when a meaningful change is worth saving with zhqyu_memory_update.
 // Memory is never injected into the native compaction request itself.
 
-import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -137,11 +137,26 @@ async function acquireFileLock(dir) {
   }
 }
 
+// Acquiring the lock needs the directory, but a refresh that ends up writing
+// nothing (empty transcript, NO_MEMORY) would leave an empty one behind. Drop
+// it again when this call created it and no memory, journal or refresh marker
+// was produced.
+async function dropIfStillEmpty(dir) {
+  const entries = await readdir(dir).catch(() => null);
+  if (!entries) return;
+  if (entries.some((name) => name !== ".lock")) return;
+  await rmdir(dir).catch(() => {});
+}
+
 function withSessionLock(sessionID, task) {
   const key = safeId(sessionID);
   const previous = sessionLocks.get(key) || Promise.resolve();
   const run = previous.then(async () => {
     const dir = join(ROOT, key);
+    const existed = await stat(dir).then(
+      () => true,
+      () => false,
+    );
     await mkdir(dir, { recursive: true, mode: 0o700 }).catch(() => {});
     const lock = await acquireFileLock(dir).catch(() => null);
     // A missing lock means another process held it too long. Proceed anyway so
@@ -151,6 +166,7 @@ function withSessionLock(sessionID, task) {
       return await task();
     } finally {
       if (lock) await rm(lock, { force: true }).catch(() => {});
+      if (!existed) await dropIfStillEmpty(dir);
     }
   });
   const settled = run.then(
@@ -183,8 +199,10 @@ const PRUNE_ERROR_LOG_MS = 60 * 60 * 1000;
 function decodeSessionDir(name) {
   if (!/^[0-9a-f]+$/.test(name) || name.length % 2) return "";
   const value = Buffer.from(name, "hex").toString("utf8");
-  // Only printable ids are real session ids; anything else is not ours to touch.
-  return /^[\x20-\x7e]+$/.test(value) ? value : "";
+  // OpenCode session ids always look like ses_<alnum>. Anything else (a leftover
+  // test directory, a hand-made folder) is not ours to inspect or delete, and
+  // querying it would only produce a schema error on every pass.
+  return /^ses_[0-9A-Za-z]+$/.test(value) ? value : "";
 }
 
 function isNotFoundError(error) {
@@ -193,15 +211,39 @@ function isNotFoundError(error) {
   return name === "Session.NotFoundError" || /NotFound/i.test(name) || status === 404;
 }
 
+// Directories are created up front only so the refresh can take its lock, so an
+// unproductive refresh can leave a marker-only directory behind. Reclaim it once
+// the marker has expired; no memory, journal or lock can be inside by then.
+async function dropStaleShell(name) {
+  const dir = join(ROOT, name);
+  const files = await readdir(dir).catch(() => null);
+  if (!files || files.some((file) => file !== ".last-refresh")) return false;
+  const info = await stat(dir).catch(() => null);
+  if (!info) return false;
+  if (Date.now() - info.mtimeMs < Math.max(REFRESH_GUARD_MS, 1000)) return false;
+  await rm(dir, { recursive: true, force: true }).catch(() => {});
+  await debugLog("shell-pruned", name);
+  return true;
+}
+
 async function pruneDeletedSessions(ctx) {
   const get = ctx?.session?.get;
   if (typeof get !== "function") return 0;
   const entries = await readdir(ROOT, { withFileTypes: true }).catch(() => []);
   let removed = 0;
+  let shells = 0;
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
     const sessionID = decodeSessionDir(entry.name);
     if (!sessionID || deletedSessions.has(entry.name)) continue;
+    // A refresh that produced nothing (empty transcript, NO_MEMORY) leaves a
+    // directory holding only its cross-process guard marker. Once that marker
+    // is older than the guard window it no longer suppresses anything, so the
+    // shell can go. Anything with real content is left to the checks below.
+    if (await dropStaleShell(entry.name)) {
+      shells += 1;
+      continue;
+    }
     try {
       await get({ sessionID });
       continue;
@@ -233,7 +275,8 @@ async function pruneDeletedSessions(ctx) {
     await debugLog("session-pruned", sessionID);
   }
   if (removed) await debugLog("prune-sweep", `${removed} deleted sessions removed`);
-  return removed;
+  if (shells) await debugLog("shell-sweep", `${shells} empty shells reclaimed`);
+  return removed + shells;
 }
 
 // Cheap enough to run often (one session lookup per stored directory), but
@@ -510,7 +553,22 @@ function renderMemory(input, toc = "") {
 // first sentence of its body.
 // A model occasionally writes a literal "\n" inside the journal string, which
 // turns a whole entry into one long heading line.
-const NOISE_HEADING = /^(概括|总结|摘要|日志|工作日志|记录|更新|进展|小结|汇总)$/;
+// A bare filler word carries no information, and models often decorate it
+// ("当前阶段概括", "本轮总结") instead of writing a real title. Strip the
+// qualifiers; a title with actual content ("9 模块 PPT 验收总结") still passes.
+const FILLER_QUALIFIER = /^(?:当前|本轮|本次|这次|本阶段|阶段|整体|最终|最后|今日|今天|工作|任务|最新|以上)+$/;
+const FILLER_WORD = /^(?:概括|总结|摘要|日志|工作日志|记录|更新|进展|小结|汇总)$/;
+function isFillerHeading(text) {
+  const value = String(text || "").trim();
+  if (!value) return false;
+  if (FILLER_WORD.test(value)) return true;
+  for (const word of ["概括", "总结", "摘要", "日志", "记录", "更新", "进展", "小结", "汇总"]) {
+    if (!value.endsWith(word)) continue;
+    const rest = value.slice(0, -word.length).trim();
+    return Boolean(rest) && FILLER_QUALIFIER.test(rest);
+  }
+  return false;
+}
 // Internal migration entry, not a day's work.
 const ARCHIVE_ENTRY = /^迁移前的状态摘要$/;
 
@@ -527,9 +585,9 @@ function summarizeJournalBlock(block) {
   let text;
   if (clock) {
     const label = clock[2].trim();
-    text = label && !NOISE_HEADING.test(label) ? label : firstBodyLine();
+    text = label && !isFillerHeading(label) ? label : firstBodyLine();
   } else {
-    text = NOISE_HEADING.test(head) ? firstBodyLine() : head;
+    text = isFillerHeading(head) ? firstBodyLine() : head;
   }
   return text
     .replace(/\s+/g, " ")

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 // The plugin reads HOME / XDG_CONFIG_HOME at module load time, so every test
 // gets its own temporary data directory and a fresh module instance.
-export async function createHarness({ env = {}, generate, get } = {}) {
+export async function createHarness({ env = {}, generate, get, context } = {}) {
   const home = await mkdtemp(join(tmpdir(), "zhqyu-test-"));
   process.env.HOME = home;
   process.env.XDG_CONFIG_HOME = join(home, ".config");
@@ -18,9 +18,11 @@ export async function createHarness({ env = {}, generate, get } = {}) {
   const ctx = {
     session: {
       hook: async () => ({ dispose() {} }),
-      context: async () => [
-        { info: { role: "user" }, parts: [{ type: "text", text: "do the work" }, { type: "tool", name: "edit" }] },
-      ],
+      context:
+        context ||
+        (async () => [
+          { info: { role: "user" }, parts: [{ type: "text", text: "do the work" }, { type: "tool", name: "edit" }] },
+        ]),
       get:
         get ||
         (async ({ sessionID }) => {

@@ -72,6 +72,32 @@ test("builds a TOC from real headings, skipping filler and literal newlines", as
   assert.ok(memory.indexOf(`${day} |`) < memory.indexOf(`${day}-2 |`), "shard order wrong");
 });
 
+test("falls back when a heading is a decorated filler word", async () => {
+  const day = "2026-11-24";
+  const journal = join(h.sessionDir("ses_filler"), "journal");
+  await mkdir(journal, { recursive: true });
+  await writeFile(
+    join(journal, `${day}.md`),
+    [
+      `# ${day}`,
+      "",
+      "## 10:00 当前阶段概括",
+      "- 实际完成了登录页改造",
+      "",
+      "## 11:00 9 模块 PPT 验收总结",
+      "- 细节",
+      "",
+    ].join("\n"),
+  );
+
+  await update({ outline: "空标题测试", journal: "## 09:00 今日\n- x" }, "ses_filler");
+  const memory = await h.readMemory("ses_filler");
+
+  assert.match(memory, /实际完成了登录页改造/);
+  assert.doesNotMatch(memory, /当前阶段概括/);
+  assert.match(memory, /9 模块 PPT 验收总结/);
+});
+
 test("keeps only the latest five entries of a busy day", async () => {
   const day = "2026-11-21";
   const journal = join(h.sessionDir("ses_many"), "journal");

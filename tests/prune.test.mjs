@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, mkdir, readdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createHarness, wait } from "./helpers.mjs";
@@ -48,6 +48,10 @@ test("prune removes confirmed deletions and keeps everything else", async () => 
     const broken = await seed(h, "ses_broken");
     const weird = join(h.sessionsDir, "not-a-hex-dir");
     await mkdir(weird, { recursive: true });
+    // Hex-encoded but decodes to a non-ses_ id: a leftover test directory. It
+    // must be left alone instead of queried on every pass.
+    const fakeHex = join(h.sessionsDir, Buffer.from("mock-v2-1234").toString("hex"));
+    await mkdir(fakeHex, { recursive: true });
     const dotDir = join(h.sessionsDir, ".stale");
     await mkdir(dotDir, { recursive: true });
 
@@ -61,10 +65,49 @@ test("prune removes confirmed deletions and keeps everything else", async () => 
     assert.equal(await exists(dead), false, "deleted session memory was kept");
     assert.ok(await exists(broken), "a lookup error must not delete memory");
     assert.ok(await exists(weird), "non-hex directory was inspected");
+    assert.ok(await exists(fakeHex), "non-session hex directory was inspected");
     assert.ok(await exists(dotDir), "dot directory was inspected");
 
     const names = await readdir(h.sessionsDir);
     assert.equal(names.includes(Buffer.from("ses_dead").toString("hex")), false, "dead directory still listed");
+  } finally {
+    await h.close();
+  }
+});
+
+test("prune reclaims marker-only shells once the guard window has passed", async () => {
+  const h = await createHarness({
+    env: {
+      ZHQYU_MEMORY_TURNS: 1,
+      ZHQYU_MEMORY_TURN_WINDOW_MS: 0,
+      ZHQYU_MEMORY_PRUNE_INTERVAL_MS: 50,
+      ZHQYU_MEMORY_REFRESH_GUARD_MS: 60000,
+    },
+    generate: "NO_MEMORY",
+    get: async ({ sessionID }) => ({ id: sessionID }),
+  });
+
+  try {
+    const stale = join(h.sessionsDir, Buffer.from("ses_stale").toString("hex"));
+    const fresh = join(h.sessionsDir, Buffer.from("ses_fresh").toString("hex"));
+    await mkdir(stale, { recursive: true });
+    await mkdir(fresh, { recursive: true });
+    await writeFile(join(stale, ".last-refresh"), "1 1");
+    await writeFile(join(fresh, ".last-refresh"), "1 1");
+
+    // Age the shell past the guard window; the fresh one stays inside it.
+    const old = new Date(Date.now() - 30 * 60000);
+    await utimes(join(stale, ".last-refresh"), old, old);
+    await utimes(stale, old, old);
+
+    await wait(120);
+    // Trigger the pass from another session: a refresh of ses_stale would write
+    // its own guard marker and reset the mtime this test aged on purpose.
+    h.push({ type: "session.step.ended", properties: { sessionID: "ses_trigger" } });
+    await wait(700);
+
+    assert.equal(await exists(stale), false, "expired marker-only shell was kept");
+    assert.ok(await exists(fresh), "a shell inside the guard window was deleted");
   } finally {
     await h.close();
   }
